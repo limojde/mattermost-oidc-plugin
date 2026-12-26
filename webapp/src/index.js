@@ -1,8 +1,9 @@
 import React, {useEffect, useState} from 'react';
 
 import {createAutoLinkMigrateFromSetting} from './auto_link_setting';
-import {coreSignInAvailable} from './core_login_state';
+import {coreSignInAvailable, coreSignUpAvailable} from './core_login_state';
 import {checkDesktopLogin, hasPendingDesktopLogin, isDesktopApp, startDesktopLogin} from './desktop_login';
+import {connectQuery, inviteIdOf, isSignupPage} from './invite';
 
 const PLUGIN_ID = 'mattermost-oidc';
 const OAUTH2_BASE = `/plugins/${PLUGIN_ID}/oauth2`;
@@ -70,11 +71,11 @@ const OIDCLoginButton = () => {
 
     const handleClick = () => {
         const returnTo = new URLSearchParams(window.location.search).get('redirect_to') || '/';
-        const base = `${OAUTH2_BASE}/connect?return_to=${encodeURIComponent(returnTo)}`;
+        const inviteId = inviteIdOf(window.location);
 
         if (isDesktopApp(window.navigator.userAgent)) {
             setDesktopStatus('starting');
-            startDesktopLogin({base: OAUTH2_BASE, returnTo})
+            startDesktopLogin({base: OAUTH2_BASE, returnTo, inviteId})
                 .then(() => setDesktopStatus('waiting'))
                 .catch((err) => {
                     console.error('Failed to start desktop login:', err);
@@ -82,7 +83,7 @@ const OIDCLoginButton = () => {
                 });
             return;
         }
-        window.location.href = base;
+        window.location.href = `${OAUTH2_BASE}/connect?${connectQuery({returnTo, inviteId})}`;
     };
 
     const buttonStyle = {
@@ -156,12 +157,13 @@ class PluginClass {
     }
 
     onLoginDomChanged() {
-        // Restrict to the login page: the `.signup-team__container` selector also
+        // Restrict to the login page and the signup page that invite links open: the `.signup-team__container` selector also
         // matches the "select team" screen (/select_team), which is shown *after*
         // a successful login, so it must not be used as an injection target there.
-        if (!window.location.pathname.startsWith('/login')) return;
+        const {pathname} = window.location;
+        if (!pathname.startsWith('/login') && !isSignupPage(pathname)) return;
 
-        const loginForm = document.querySelector('.signup-team__container, .login-body-card-content');
+        const loginForm = document.querySelector('.signup-team__container, .login-body-card-content, .signup-body-card-content');
         if (loginForm && !loginForm.closest(`#${TAKEOVER_CARD_ID}`)) {
             this.undoNoMethodsTakeover();
             if (!document.getElementById(BUTTON_CONTAINER_ID)) this.renderIntoLoginForm(loginForm);
@@ -223,11 +225,12 @@ class PluginClass {
         errorBlock.style.display = 'none';
 
         // Reuse core's card classes so the button inherits the login page's styling.
+        const cardClass = isSignupPage(window.location.pathname) ? 'signup-body-card' : 'login-body-card';
         const card = document.createElement('div');
-        card.className = 'login-body-card';
+        card.className = cardClass;
         card.id = TAKEOVER_CARD_ID;
         const container = document.createElement('div');
-        container.className = 'login-body-card-content';
+        container.className = `${cardClass}-content`;
         container.id = BUTTON_CONTAINER_ID;
         card.appendChild(container);
         errorBlock.parentNode.insertBefore(card, errorBlock.nextSibling);
@@ -248,13 +251,14 @@ class PluginClass {
         errorBlock.style.display = '';
     }
 
-    // readCoreSignInAvailable mirrors the decision in core's login.tsx whether a login card is rendered, based on the same client config/license state the app itself uses.
+    // readCoreSignInAvailable mirrors the decision in core's login.tsx or signup.tsx whether a card is rendered, based on the same client config/license state the app itself uses.
     readCoreSignInAvailable() {
         if (!this.store) {
             return null;
         }
         const state = this.store.getState();
         const general = (state.entities || {}).general || {};
+        if (isSignupPage(window.location.pathname)) return coreSignUpAvailable(general.config);
         return coreSignInAvailable(general.config, general.license);
     }
 

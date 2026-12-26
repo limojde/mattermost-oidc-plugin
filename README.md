@@ -58,6 +58,9 @@ User on /login ──clicks plugin button──▶ /plugins/.../oauth2/connect
     └─▶ sets MMAUTHTOKEN cookie, 302 back into Mattermost ──▶ logged in
 ```
 
+#### Team invite links
+The button also appears on the page a team invite link opens (`/signup_user_complete/?id=…`). The login carries the invite ID, and the callback adds the user to that team. As in core, guests and teams managed by groups are excluded. An invite that is no longer valid does not stop the login. This works in the browser and the desktop app.
+
 ### 2. Official desktop app
 The official Electron-based desktop app comes with two challenges: it can't navigate its main window to an external IdP, and it can't read cookies from the system browser. So the session must be *delivered* to the app, not stored in a browser. The plugin's injected button handles this via the webapp helper (`desktop_login.js`).
 
@@ -364,6 +367,7 @@ The repository uses GitHub Actions (`.github/workflows/ci.yml`):
 | `build-server`  | every push / PR  | Cross-compile for linux/darwin × amd64/arm64             |
 | `build-webapp`  | every push / PR  | `npm ci && webpack` production build                     |
 | `build-bundle`  | every push / PR  | Package all artifacts into `.tar.gz`                     |
+| `build-bundle-image` | every push / PR | Container image holding the bundle at `/plugin-bundle.tar.gz` (published on pushes) |
 | `release`       | `v*` tags only   | Publish GitHub Release with the bundle as release asset  |
 
 The pipeline runs automatically on every push and pull request. To cut a release, use `make release` and push the resulting tag.

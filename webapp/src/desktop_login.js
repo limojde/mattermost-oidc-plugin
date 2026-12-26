@@ -1,3 +1,5 @@
+import {connectQuery} from './invite.js';
+
 const VERIFIER_KEY = 'mattermost_oidc_desktop_verifier';
 const PENDING_LOGIN_TTL_MS = 15 * 60 * 1000; // OAuth state lives 10 min, the desktop handoff code 120 s only
 
@@ -47,12 +49,12 @@ const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 export const challengeOf = async (verifier, env = window) => base64url(await env.crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
 
 // Opens the IdP in the system browser. The connect request carries only the challenge hash, never the verifier.
-export async function startDesktopLogin({base, returnTo, env = window}) {
+export async function startDesktopLogin({base, returnTo, inviteId = '', env = window}) {
     const verifier = base64url(env.crypto.getRandomValues(new Uint8Array(32)));
     saveVerifier(verifier, env);
 
     try {
-        const query = `desktop_challenge=${await challengeOf(verifier, env)}&return_to=${encodeURIComponent(returnTo)}`;
+        const query = `desktop_challenge=${await challengeOf(verifier, env)}&${connectQuery({returnTo, inviteId})}`;
         const res = await env.fetch(`${base}/connect?${query}`);
         if (!res.ok) {
             throw new Error(`HTTP ${res.status}`);

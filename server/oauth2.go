@@ -49,6 +49,8 @@ type OAuthState struct {
 	CodeVerifier string `json:"code_verifier,omitempty"`
 	// Nonce is sent on the authorization request and must match the ID token nonce claim after verification (OIDC Core 3.1.3.7).
 	Nonce string `json:"nonce,omitempty"`
+	// InviteID is the InviteId of the team whose invite link (/signup_user_complete/?id=<InviteId>) started this login. Empty for an ordinary login.
+	InviteID string `json:"invite_id,omitempty"`
 }
 
 // allowedMobileSchemes are the exact custom-scheme callback URLs the native Mattermost apps register for SSO deep links (mmauth:// = production app, mmauthbeta:// = beta build).
@@ -128,6 +130,12 @@ func (p *Plugin) handleOAuth2Connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	inviteID := r.URL.Query().Get("invite_id")
+	if inviteID != "" && !model.IsValidId(inviteID) {
+		p.API.LogWarn("Ignoring malformed invite_id")
+		inviteID = ""
+	}
+
 	state := OAuthState{
 		Token:            stateToken,
 		CreateAt:         time.Now().UnixMilli(),
@@ -135,6 +143,7 @@ func (p *Plugin) handleOAuth2Connect(w http.ResponseWriter, r *http.Request) {
 		MobileRedirect:   mobileRedirect,
 		DesktopChallenge: desktopChallenge,
 		Nonce:            nonce,
+		InviteID:         inviteID,
 	}
 
 	authOpts := []oauth2.AuthCodeOption{
@@ -347,6 +356,10 @@ func (p *Plugin) handleOAuth2Callback(w http.ResponseWriter, r *http.Request) {
 		p.API.LogWarn("Bot account attempted OIDC login", "user_id", mmUser.Id, "email", userInfo.Email)
 		p.renderError(w, "Bot accounts cannot log in via OIDC.")
 		return
+	}
+
+	if state.InviteID != "" {
+		p.joinInvitedTeam(mmUser, state.InviteID)
 	}
 
 	// No session here; the app redeems the code with its verifier.
